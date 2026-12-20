@@ -50,6 +50,9 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
   const [done, setDone] = useState<string | null>(null);
   const [feeBps, setFeeBps] = useState<number | null>(null);
   const [feeUnavailable, setFeeUnavailable] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkDone, setBulkDone] = useState<number | null>(null);
+  const [confirmCancelAll, setConfirmCancelAll] = useState(false);
 
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const visibleCharges = cursorPage(charges, chargesCursor);
@@ -159,6 +162,24 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
   const tokenMeta = metaFor(tokenMetas, plan.token);
   const chargeLimitCheck = checkChargeLimit(maxCharges);
 
+  async function cancelAllMandates() {
+    if (!address || !plan) return;
+    setBulkBusy(true);
+    setError(null);
+    setBulkDone(null);
+    try {
+      const res = await api.cancelAllPlanMandates(plan.merchant, plan.id);
+      if (!res) throw new Error(tr("Failed to bulk deactivate mandates."));
+      setBulkDone(res.count);
+      setConfirmCancelAll(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function subscribe() {
     if (!address) {
       setError(tr("Connect a wallet first."));
@@ -220,6 +241,60 @@ export function PlanPageClient({ planId }: PlanPageClientProps) {
       )}
 
       <Panel title={plan.name ||tr("Plan #{0}", { "0": plan.id })}>
+        {plan.merchant.toLowerCase() === address?.toLowerCase() && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-edge pb-4">
+            <div>
+              <h3 className="font-medium">{tr("Retire plan & deactivate mandates")}</h3>
+              <p className="text-sm text-muted">{tr("End all active mandates for this plan. This action cannot be undone.")}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={bulkBusy}
+              onClick={() => setConfirmCancelAll(true)}
+            >
+              {bulkBusy ? tr("Deactivating…") : tr("Deactivate all mandates")}
+            </button>
+          </div>
+        )}
+        {bulkDone !== null && (
+          <Notice tone="ok" role="status">
+            {tr("Successfully deactivated {0} mandates.", { "0": String(bulkDone) })}
+          </Notice>
+        )}
+        {confirmCancelAll && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={tr("Bulk mandate deactivation")}
+            className="mb-6 rounded-lg border border-danger/50 bg-danger/10 p-4 space-y-3"
+          >
+            <p className="text-sm font-medium text-danger">
+              {tr("Deactivate all {0} active mandates for plan #{1}?", { "0": String(charges.length), "1": String(plan.id) })}
+            </p>
+            <p className="text-sm text-muted">
+              {tr("This will immediately end all active subscriptions for this plan. Subscribers will no longer be billed, and this action cannot be undone.")}
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={bulkBusy}
+                onClick={() => void cancelAllMandates()}
+              >
+                {bulkBusy ? tr("Deactivating…") : tr("Deactivate all mandates")}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={bulkBusy}
+                onClick={() => setConfirmCancelAll(false)}
+              >
+                {tr("Cancel")}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <span className="label">{tr("Price")}</span>

@@ -627,6 +627,10 @@ export const api = {
    * endpoint — the UI must hide the stats section rather than show stale zeros.
    */
   planStats: (planId: number) => get<ApiPlanStats>(`/api/plans/${planId}/stats`),
+  cancelAllPlanMandates: async (merchant: string, planId: number) => {
+    const headers = await merchantAuthHeaders(merchant);
+    return post<{ count: number }>(`/v1/plans/${planId}/mandates/cancel-all`, {}, { headers });
+  },
   webhooks: async (merchant: string) => {
     const headers = await merchantAuthHeaders(merchant);
     const body = await get<{ webhooks: ApiWebhook[] }>(

@@ -205,6 +205,23 @@ function SubscribeInner() {
   // Plans ticked for the side-by-side table, in the order they were picked.
   const [compareIds, setCompareIds] = useState<number[]>([]);
   const [showComparison, setShowComparison] = useState(false);
+  const [showExplainer, setShowExplainer] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const dismissed = localStorage.getItem("payflow_subscribe_explainer_dismissed");
+      if (!dismissed) {
+        setShowExplainer(true);
+      }
+    }
+  }, []);
+
+  function dismissExplainer() {
+    setShowExplainer(false);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("payflow_subscribe_explainer_dismissed", "true");
+    }
+  }
 
   const { address, networkMismatch, signXdr, signing } = useWallet();
   const [plans, setPlans] = useState<ApiPlan[] | null>(null);
@@ -634,6 +651,35 @@ function SubscribeInner() {
       </div>
 
       <SubscriberGuide />
+
+      {showExplainer && (
+        <div className="rounded-lg border border-edge bg-surface/80 p-4 relative shadow-sm">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="font-semibold text-lg">{tr("How subscriptions work")}</h2>
+              <ol className="mt-2 list-decimal list-inside space-y-1.5 text-sm text-muted">
+                <li>{tr("You deposit funds into a vault you control.")}</li>
+                <li>{tr("The merchant charges your vault on a schedule.")}</li>
+                <li>{tr("Cancel any time — remaining funds are yours.")}</li>
+              </ol>
+            </div>
+            <button
+              type="button"
+              onClick={dismissExplainer}
+              className="text-muted hover:text-fg text-sm font-medium px-2 py-1 rounded-md"
+              aria-label={tr("Dismiss explainer")}
+            >
+              {tr("Got it")} ({tr("Dismiss")})
+            </button>
+          </div>
+          <div className="mt-3 pt-3 border-t border-edge/60 text-xs text-muted flex items-center justify-between">
+            <span>{tr("Vaults are non-custodial and secure.")}</span>
+            <Link href="/docs" className="text-accent hover:underline">
+              {tr("Read full documentation")} →
+            </Link>
+          </div>
+        </div>
+      )}
 
       {sharedMissing && (
         <Notice tone="info">
