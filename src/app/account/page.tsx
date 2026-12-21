@@ -88,6 +88,7 @@ import { computeVaultRunway } from "@/lib/runway";
 
 import { loadTokenMeta, metaFor, useTokenMetas } from "@/lib/token";
 import { VirtualList } from "@/components/VirtualList";
+import { TransactionHistory, type Transaction } from "@/components/TransactionHistory";
 import { cursorPage, TABLE_PAGE_SIZE } from "@/lib/pagination";
 import { AmountInput } from "@/components/AmountInput";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -284,6 +285,14 @@ function AccountInner() {
   const [payments, setPayments] = useState<PaymentsState>({ status: "loading" });
   const [pushOptedIn, setPushOptedIn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+
+  async function handlePushOptIn() {
+    if (isReadOnly) return;
+    setPushBusy(true);
+    const granted = typeof window !== "undefined" && "Notification" in window ? await Notification.requestPermission() === "granted" : false;
+    setPushOptedIn(granted);
+    setPushBusy(false);
+  }
 
   async function handlePushOptIn() {
     if (isReadOnly) return;
