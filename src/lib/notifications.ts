@@ -11,6 +11,12 @@ export type NotificationCategory =
   | "system"
   | "custom";
 
+export interface PushOptInState {
+  supported: boolean;
+  permission: NotificationPermission | 'default';
+  subscribed: boolean;
+}
+
 export interface AppNotification {
   id: string;
   category: NotificationCategory;
@@ -96,6 +102,45 @@ export function filterDismissedNotifications(
   dismissed: Set<string>,
 ): AppNotification[] {
   return notifications.filter((n) => !dismissed.has(n.id));
+}
+
+/**
+ * Check if Push Notifications are supported in the current browser.
+ */
+export function isPushSupported(): boolean {
+  return typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+}
+
+/**
+ * Get current push permission status.
+ */
+export function getPushPermission(): NotificationPermission | 'default' {
+  if (!isPushSupported()) return 'default';
+  return Notification.permission;
+}
+
+/**
+ * Request browser push notification permission and return true if granted.
+ */
+export async function requestPushPermission(): Promise<boolean> {
+  if (!isPushSupported()) return false;
+  try {
+    const permission = await Notification.requestPermission();
+    return permission === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Format charge notification details including plan name, amount, and 'Add funds' deep link.
+ */
+export function formatChargeNotification(planName: string, amountFormatted: string): { title: string; body: string; url: string } {
+  return {
+    title: `Upcoming Charge: ${planName}`,
+    body: `Your charge of ${amountFormatted} is coming up in 24 hours.`,
+    url: '/account',
+  };
 }
 
 /**

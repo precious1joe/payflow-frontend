@@ -27,6 +27,27 @@ function createMockStorage(): Storage {
   };
 }
 
+import { isPushSupported, getPushPermission, formatChargeNotification } from "@/lib/notifications";
+
+describe("push notification helpers", () => {
+  it("checks push support safely", () => {
+    const supported = isPushSupported();
+    expect(typeof supported).toBe("boolean");
+  });
+
+  it("gets push permission safely", () => {
+    const perm = getPushPermission();
+    expect(typeof perm).toBe("string");
+  });
+
+  it("formats charge notification correctly", () => {
+    const notification = formatChargeNotification("Pro Plan", "10 XLM");
+    expect(notification.title).toContain("Pro Plan");
+    expect(notification.body).toContain("10 XLM");
+    expect(notification.url).toBe("/account");
+  });
+});
+
 describe("notifications pure helpers", () => {
   it("generates namespaced storage keys with address and global fallback", () => {
     expect(notificationStorageKey("GABC123")).toBe("payflow.notifications.dismissed.GABC123");

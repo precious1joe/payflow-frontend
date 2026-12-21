@@ -282,6 +282,33 @@ function AccountInner() {
   const [mandatesUnavailable, setMandatesUnavailable] = useState(false);
   const [history, setHistory] = useState<ApiVaultEvent[] | null>(null);
   const [payments, setPayments] = useState<PaymentsState>({ status: "loading" });
+  const [pushOptedIn, setPushOptedIn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  async function handlePushOptIn() {
+    if (isReadOnly) return;
+    setPushBusy(true);
+    const granted = await requestPushPermission();
+    setPushOptedIn(granted);
+    setPushBusy(false);
+    if (granted) {
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          if (reg && reg.active) {
+            reg.active.postMessage({
+              type: 'payflow-charge-notification',
+              title: 'Upcoming Charge Reminder',
+              body: 'Your subscription charge is coming up in 24 hours.',
+              url: '/account'
+            });
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
   // Bumped by the history panel's Retry button to re-run the charges fetch.
   const [paymentsReload, setPaymentsReload] = useState(0);
   const [indexerAvailable, setIndexerAvailable] = useState(false);
@@ -1381,6 +1408,28 @@ function AccountInner() {
         defaultOpen={Boolean(runway?.isLow && runway.hasActiveMandates)}
         className="mb-4"
       />
+
+      {!isReadOnly && isPushSupported() && (
+        <Panel
+          title={tr("Push Notifications")}
+          subtitle={tr("Opt-in to receive a reminder 24 hours before your upcoming charge.")}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-sm">{tr("Upcoming Charge Reminders")}</p>
+              <p className="text-xs text-muted">{tr("Get notified with plan name, amount, and quick access to add funds.")}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={pushBusy || pushOptedIn || getPushPermission() === 'granted'}
+              onClick={() => void handlePushOptIn()}
+            >
+              {pushBusy ? tr("Requesting…") : pushOptedIn || getPushPermission() === 'granted' ? tr("Opted In") : tr("Opt-in to Push")}
+            </button>
+          </div>
+        </Panel>
+      )}
       {error && <Notice tone="error">{translateMessage(error)}</Notice>}
       {info && (
         <Notice tone="info">
