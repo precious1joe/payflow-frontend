@@ -1,31 +1,31 @@
-import type { ApiCharge, ApiMandate } from "./api";
+import type { ApiCharge, ApiMandate, ApiVaultEvent } from "./api";
 import type { PaymentRow } from "./csv";
 import { fromStroops, type TokenMeta } from "./format";
 
 /**
- * Pure helpers behind the subscriber's payment export.
- *
- * Payment history only exists in the indexer — the contract stores how many
- * charges a mandate has taken, not the amount, fee and hash of each — so these
- * functions take the API's charge rows and turn them into values safe to put in
- * a spreadsheet. Everything here is synchronous and React-free so it can be
- * tested directly; the account page only supplies the charges, token metadata
- * and transaction dates.
+ * Pure helpers behind the subscriber's payment export and transaction history table.
  */
 
-/**
- * A smallest-unit amount as an exact decimal string in the token's own scale.
- *
- * `fromStroops` is given the token's full `decimals` as the display limit, so
- * no digit the token can represent is dropped: a CSV handed to an accountant
- * must not lose the last stroop, and a 6-decimal token must not be divided by
- * 10^7. Never converts through `Number`, so large balances stay exact.
- */
+export type TransactionType = "deposit" | "withdrawal" | "charge";
+
+export interface TransactionRow {
+  id: string;
+  date: string;
+  type: TransactionType;
+  amount: string;
+  fee: string;
+  token: string;
+  tokenContract: string;
+  status: string;
+  mandateId?: number;
+  txHash: string;
+  ledger: number;
+}
+
 export function exactAmount(raw: string | bigint, decimals: number): string {
   return fromStroops(raw, decimals, decimals);
 }
 
-/** Parse a smallest-unit amount from the indexer, naming the bad field if it is malformed. */
 function smallestUnit(raw: string, field: string, txHash: string): bigint {
   try {
     return BigInt(raw);
@@ -36,14 +36,6 @@ function smallestUnit(raw: string, field: string, txHash: string): bigint {
   }
 }
 
-/**
- * One API charge as an export row.
- *
- * `tokenContract` is passed explicitly rather than inferred from the mandate
- * because the indexer does not report a mandate's token; the caller falls back
- * to the configured token exactly as the rest of the page does. `net` is
- * computed in bigint (`amount - fee`), matching the contract's own arithmetic.
- */
 export function paymentRow(
   charge: ApiCharge,
   mandate: ApiMandate,
@@ -55,7 +47,7 @@ export function paymentRow(
   const fee = smallestUnit(charge.fee, "fee", charge.tx_hash);
   return {
     date,
-    mandateId: charge.mandate_id,
+    mandateId: mandate.id,
     merchant: mandate.merchant,
     amount: exactAmount(amount, meta.decimals),
     fee: exactAmount(fee, meta.decimals),

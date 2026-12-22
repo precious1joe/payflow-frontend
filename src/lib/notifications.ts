@@ -9,7 +9,8 @@ export type NotificationCategory =
   | "failed_charge"
   | "unpaid_mandate"
   | "system"
-  | "custom";
+  | "custom"
+  | "push_reminder";
 
 export interface AppNotification {
   id: string;

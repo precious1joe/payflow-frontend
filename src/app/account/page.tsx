@@ -143,15 +143,40 @@ const PaginationControl = lazy(() =>
 function PaymentHistoryPanel({
   state,
   onRetry,
+  vaultMeta,
 }: {
   state: PaymentsState;
   onRetry: () => void;
+  vaultMeta: TokenMeta;
 }) {
   const { t: tr, translateMessage } = useI18n();
   const [busyHash, setBusyHash] = useState<string | null>(null);
   const [cursor, setCursor] = useState(0);
-  const visibleRows =
-    state.status === "data" ? cursorPage(state.rows, cursor) : [];
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [tokenFilter, setTokenFilter] = useState<string>("all");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
+
+  const filteredRows = useMemo(() => {
+    if (state.status !== "data") return [];
+    return state.rows.filter((record) => {
+      const row = record.row;
+      if (typeFilter !== "all" && row.type !== typeFilter) return false;
+      if (tokenFilter !== "all" && row.token !== tokenFilter) return false;
+      if (dateFrom && row.date !== "—" && row.date < dateFrom) return false;
+      if (dateTo && row.date !== "—" && row.date > dateTo) return false;
+      return true;
+    });
+  }, [state, typeFilter, tokenFilter, dateFrom, dateTo]);
+
+  const visibleRows = cursorPage(filteredRows, cursor);
+
+  const availableTokens = useMemo(() => {
+    if (state.status !== "data") return [];
+    const set = new Set<string>();
+    state.rows.forEach((r) => set.add(r.row.token));
+    return Array.from(set);
+  }, [state]);
 
   async function download(record: PaymentRecord) {
     setBusyHash(record.row.txHash);
@@ -164,8 +189,7 @@ function PaymentHistoryPanel({
         receipt = { ...receipt, timestamp, date: formatReceiptDate(timestamp) };
       }
     } catch {
-      // RPC history is finite; the receipt still downloads with its ledger
-      // and a dash for the date rather than inventing one.
+      // RPC history is finite
     }
     void downloadReceipt(receipt);
     setBusyHash(null);
@@ -173,69 +197,142 @@ function PaymentHistoryPanel({
 
   return (
     <Panel
-      title={tr("Payment history")}
-      subtitle={tr("Every settled charge against your subscriptions, with a receipt you can download.")}
+      title={tr("Transaction history")}
+      subtitle={tr("Deposits, withdrawals, and settled subscription charges.")}
+      action={
+        state.status === "data" && state.rows.length > 0 ? (
+          <button
+            type="button"
+            className="btn-ghost text-xs"
+            onClick={() => {
+              const sorted = sortPaymentsNewestFirst(filteredRows.map(r => r.row));
+              const { from, to } = paymentDateRange(sorted);
+              downloadCsv(buildPaymentsCsv(sorted), paymentsFilename("export", from, to));
+            }}
+    >
+            {tr("Export CSV")}
+          </button>
+        ) : null
+      }
     >
       {state.status === "loading" ? (
-        <SkeletonRows rows={2} label={tr("Loading payment history")} />
+        <SkeletonRows rows={2} label={tr("Loading transaction history")} />
       ) : state.status === "unavailable" ? (
-        <Notice tone="info">{tr("Payment history requires the payflow indexer (set NEXT_PUBLIC_API_URL). The chain records how many charges each subscription has taken, but not their amounts, fees or transaction hashes, so no receipt can be built from contract state alone.")}</Notice>
+        <Notice tone="info">{tr("Transaction history requires the payflow indexer (set NEXT_PUBLIC_API_URL).")}</Notice>
       ) : state.status === "error" ? (
         <div className="space-y-3">
           <Notice tone="error">{translateMessage(state.message)}</Notice>
           <button type="button" className="btn-ghost" onClick={onRetry}>{tr("Retry")}</button>
         </div>
-      ) : state.rows.length === 0 ? (
-        <Empty title={tr("No charges yet")}>{tr("Charges appear here with a downloadable receipt once they settle on-chain.")}</Empty>
       ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">{tr("Type")}</label>
+              <select
+                className="input text-sm py-1"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+              >
+                <option value="all">{tr("All types")}</option>
+                <option value="deposit">{tr("Deposit")}</option>
+                <option value="withdrawal">{tr("Withdrawal")}</option>
+                <option value="charge">{tr("Charge")}</option>
+              </select>
+            </div>
+            {availableTokens.length > 1 && (
+              <div>
+                <label className="block text-xs font-medium text-muted mb-1">{tr("Token")}</label>
+                <select
+                  className="input text-sm py-1"
+                  value={tokenFilter}
+                  onChange={(e) => setTokenFilter(e.target.value)}
+                >
+                  <option value="all">{tr("All tokens")}</option>
+                  {availableTokens.map((tok) => (
+                    <option key={tok} value={tok}>{tok}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">{tr("From date")}</label>
+              <input
+                type="date"
+                className="input text-sm py-1"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-muted mb-1">{tr("To date")}</label>
+              <input
+                type="date"
+                className="input text-sm py-1"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {filteredRows.length === 0 ? (
+            <Empty title={tr("No transactions found")}>{tr("No transactions match the selected filter criteria.")}</Empty>
+          ) : (
         <>
           <div
             className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             role="region"
-            aria-label={tr("Payment history table")}
+                aria-label={tr("Transaction history table")}
             tabIndex={0}
           >
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <caption className="sr-only">{tr("Charges settled against your subscriptions, newest first.")}</caption>
+                <table className="w-full min-w-[700px] text-left text-sm">
+                  <caption className="sr-only">{tr("Deposits, withdrawals, and charges, newest first.")}</caption>
               <thead>
                 <tr className="border-b border-edge text-muted">
-                  <th scope="col" className="py-2 pr-3 font-medium">{tr("Subscription")}</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">{tr("Ledger")}</th>
+                      <th scope="col" className="py-2 pr-3 font-medium">{tr("Date")}</th>
+                      <th scope="col" className="py-2 pr-3 font-medium">{tr("Type")}</th>
                   <th scope="col" className="py-2 pr-3 text-right font-medium">{tr("Amount")}</th>
-                  <th scope="col" className="py-2 pr-3 text-right font-medium">{tr("Fee")}</th>
-                  <th scope="col" className="py-2 text-right font-medium">{tr("Receipt")}</th>
+                      <th scope="col" className="py-2 pr-3 font-medium">{tr("Token")}</th>
+                      <th scope="col" className="py-2 pr-3 font-medium">{tr("Status")}</th>
+                      <th scope="col" className="py-2 pr-3 font-medium">{tr("Mandate / Plan")}</th>
+                      <th scope="col" className="py-2 text-right font-medium">{tr("Actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleRows.map((record) => {
                   const { row } = record;
-                  const label = tr("Receipt for charge {0} on subscription #{1}", {
-                    "0": row.txHash.slice(0, 8),
-                    "1": row.mandateId,
-                  });
+                      const isCharge = row.type === "charge";
                   return (
-                    <tr key={`${row.mandateId}:${row.txHash}`} className="border-b border-edge last:border-0">
-                      <th scope="row" className="py-2 pr-3 font-medium">#{row.mandateId}</th>
-                      <td className="py-2 pr-3 tabular-nums text-muted">#{row.ledger}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{row.amount} {row.token}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums text-muted">{row.fee} {row.token}</td>
-                      <td className="py-2">
+                        <tr key={`${row.type}:${row.txHash}`} className="border-b border-edge last:border-0">
+                          <td className="py-2 pr-3 tabular-nums text-muted">{row.date}</td>
+                          <td className="py-2 pr-3 capitalize font-medium">{tr(row.type)}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">
+                            {row.type === "withdrawal" ? `-${row.amount}` : row.amount}
+                          </td>
+                          <td className="py-2 pr-3">{row.token}</td>
+                          <td className="py-2 pr-3">
+                            <Badge tone={row.status === "Success" ? "success" : "muted"}>{row.status}</Badge>
+                          </td>
+                          <td className="py-2 pr-3">
+                            {row.mandateId ? `#${row.mandateId}` : "—"}
+                          </td>
+                          <td className="py-2 text-right">
+                            {isCharge && (
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           <Link
                             href={`/receipt/?tx=${encodeURIComponent(row.txHash)}&mandate=${row.mandateId}`}
                             className="btn-ghost text-xs"
-                            aria-label={tr("Open {0}", { "0": label })}
                           >{tr("View")}</Link>
                           <button
                             type="button"
                             className="btn-ghost text-xs"
                             disabled={busyHash === row.txHash}
-                            aria-label={tr("Download {0}", { "0": label })}
                             onClick={() => void download(record)}
                           >
                             {busyHash === row.txHash ? tr("Preparing…") : tr("Download")}
                           </button>
                         </div>
+                            )}
                       </td>
                     </tr>
                   );
@@ -243,17 +340,19 @@ function PaymentHistoryPanel({
               </tbody>
             </table>
           </div>
-          {state.rows.length > TABLE_PAGE_SIZE && (
+              {filteredRows.length > TABLE_PAGE_SIZE && (
             <Suspense fallback={null}>
               <PaginationControl
                 cursor={cursor}
                 limit={TABLE_PAGE_SIZE}
-                total={state.rows.length}
+                    total={filteredRows.length}
                 onCursorChange={setCursor}
               />
             </Suspense>
           )}
         </>
+          )}
+        </div>
       )}
     </Panel>
   );
